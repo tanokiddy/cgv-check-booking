@@ -10,7 +10,7 @@ http.createServer((req, res) => {
   console.log(`Server listening on port ${port}`);
 });
 
-const DELAY_TIME = 5 * 1000; // By miliseconds
+const DELAY_TIME = 1 * 60 * 1000; // By miliseconds
 let currentMessage = '';
 
 setInterval(() => {

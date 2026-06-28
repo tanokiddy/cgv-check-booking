@@ -56,12 +56,12 @@ export async function sendMsgToTelegram(message) {
 export async function fetchData(url) {
   const browser = await chromium.launch({
     headless: true,
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-blink-features=AutomationControlled',
-    ],
+    // args: [
+    //   '--no-sandbox',
+    //   '--disable-setuid-sandbox',
+    //   '--disable-dev-shm-usage',
+    //   '--disable-blink-features=AutomationControlled',
+    // ],
   });
 
   const context = await browser.newContext({
@@ -74,11 +74,15 @@ export async function fetchData(url) {
 
   try {
     await page.goto(url, {
-      waitUntil: 'commit',
-      timeout: 45000,
+      waitUntil: 'domcontentloaded',
+      timeout: 30000,
     });
 
-    await page.waitForTimeout(5000);
+    // Đợi JS challenge (nếu có) chạy xong
+    await page.waitForLoadState('networkidle');
+
+    // Nếu challenge redirect thì chờ thêm chút
+    await page.waitForTimeout(1500);
 
     const html = await page.content();
 

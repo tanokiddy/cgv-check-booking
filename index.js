@@ -10,7 +10,7 @@ http.createServer((req, res) => {
   console.log(`Server listening on port ${port}`);
 });
 
-const DELAY_TIME = 1 * 60 * 1000; // By miliseconds
+const DELAY_TIME = 1000 * 60 * 10; // By minutes
 let currentMessage = '';
 
 setInterval(() => {
@@ -47,6 +47,6 @@ setInterval(() => {
       }
     })
     .catch((err) => {
-      sendMsgToTelegram(err);
+      sendMsgToTelegram(JSON.stringify(err));
     });
 }, DELAY_TIME);

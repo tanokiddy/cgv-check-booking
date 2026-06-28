@@ -1,5 +1,14 @@
 import { fetchData, sendMsgToTelegram, getCurrentTime } from './utils.js';
 import { JSDOM } from 'jsdom';
+import http from 'http';
+
+const port = process.env.PORT || 3000;
+http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.end('Cronjob is running...\n');
+}).listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});
 
 const DELAY_TIME = 5 * 1000; // By miliseconds
 let currentMessage = '';
@@ -33,7 +42,8 @@ setInterval(() => {
         .join('\n\n--------------------\n\n');
       if (currentMessage !== message) {
         currentMessage = message;
-        sendMsgToTelegram(`${getCurrentTime()}${message}`);
+        const title = '🎬 CGV - Phim sắp chiếu đã bắt đầu cho đặt vé';
+        sendMsgToTelegram(`${title}\n\n${getCurrentTime()}${message}`);
       }
     })
     .catch((err) => {

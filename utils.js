@@ -60,8 +60,8 @@ export async function fetchData(url) {
       '--no-sandbox',
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
-      '--disable-gpu'
-    ]
+      '--disable-blink-features=AutomationControlled',
+    ],
   });
 
   const context = await browser.newContext({
@@ -74,15 +74,11 @@ export async function fetchData(url) {
 
   try {
     await page.goto(url, {
-      waitUntil: 'domcontentloaded',
-      timeout: 30000,
+      waitUntil: 'commit',
+      timeout: 45000,
     });
 
-    // Đợi JS challenge (nếu có) chạy xong
-    await page.waitForLoadState('networkidle');
-
-    // Nếu challenge redirect thì chờ thêm chút
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(5000);
 
     const html = await page.content();
 

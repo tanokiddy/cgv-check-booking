@@ -12,21 +12,41 @@ const TARGET_NAME = 'AVENGERS: NGÀY TẬN THẾ';
 const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID } = process.env;
 let lastListing = '';
 let hasError = false;
+let statusMessageId = null; // tin trạng thái đang được sửa lại sau mỗi lần check
 
 const now = () => new Date().toLocaleString('vi-VN', { hour12: false });
 
-// `extra`: tuỳ chọn thêm của Telegram (parse_mode, reply_markup…)
-async function sendTelegram(text, extra = {}) {
+/** Gọi Telegram Bot API, trả về `result` hoặc null nếu lỗi. */
+async function telegram(method, params) {
   try {
-    const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: text.slice(0, 4000), ...extra }),
+      body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, ...params }),
     });
-    if (!res.ok) console.error('Telegram error:', await res.text());
+    const data = await res.json();
+    if (!data.ok) console.error(`Telegram ${method} error:`, data.description);
+    return data.ok ? data.result : null;
   } catch (err) {
-    console.error('Telegram error:', err.message);
+    console.error(`Telegram ${method} error:`, err.message);
+    return null;
   }
+}
+
+// `extra`: tuỳ chọn thêm của Telegram (parse_mode, reply_markup…)
+async function sendTelegram(text, extra = {}) {
+  statusMessageId = null; // có tin mới -> lần sau gửi tin trạng thái mới để nó luôn nằm cuối chat
+  return telegram('sendMessage', { text: text.slice(0, 4000), ...extra });
+}
+
+/**
+ * Tin trạng thái: chỉ 1 tin duy nhất, mỗi lần check thì SỬA lại nội dung (edit không bắn noti).
+ * `disable_notification` của Telegram chỉ tắt âm thanh, vẫn hiện thông báo -> không dùng được cho việc này.
+ */
+async function updateStatus(text) {
+  if (statusMessageId && (await telegram('editMessageText', { message_id: statusMessageId, text }))) return;
+  const msg = await sendTelegram(text, { disable_notification: true });
+  statusMessageId = msg?.message_id ?? null;
 }
 
 /** Trả về danh sách phim của từng trang trong PAGES. */
@@ -103,10 +123,7 @@ async function check() {
     lastListing = listing;
     await sendTelegram(`🎬 CGV - Phim sắp chiếu đã bắt đầu cho đặt vé\n${now()}\n\n${listing}`);
   }
-  // Tin trạng thái định kỳ: gửi im lặng (không rung/chuông) để khỏi phiền, nhưng vẫn xem được
-  if (!target) {
-    await sendTelegram(`⏳ ${TARGET_NAME}: chưa mở bán\n🕒 ${now()}`, { disable_notification: true });
-  }
+  if (!target) await updateStatus(`⏳ ${TARGET_NAME}: chưa mở bán\n🕒 Check lần cuối: ${now()}`);
 }
 
 async function loop() {

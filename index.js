@@ -1,74 +1,123 @@
-import { fetchData, sendMsgToTelegram, getCurrentTime } from './utils.js';
-import { JSDOM } from 'jsdom';
-import http from 'http';
+import { chromium } from 'playwright';
 
-// const port = process.env.PORT || 3000;
-// http.createServer((req, res) => {
-//   res.writeHead(200, { 'Content-Type': 'text/plain' });
-//   res.end('Cronjob is running...\n');
-// }).listen(port, () => {
-//   console.log(`Server listening on port ${port}`);
-// });
+const DELAY_MINUTES = 10;
+const PAGES = [
+  'https://www.cgv.vn/default/movies/coming-soon-1.html',
+  'https://www.cgv.vn/default/movies/now-showing.html',
+];
+// Tên trên CGV: "AVENGERS: NGÀY TẬN THẾ" — /default/avengers-doomsday.html
+const TARGET = 'avengers-doomsday';
+const TARGET_NAME = 'AVENGERS: NGÀY TẬN THẾ';
 
-const DELAY_TIME = 1000 * 60 * 10; // By minutes
-let currentMessage = '';
+const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID } = process.env;
+let lastListing = '';
+let hasError = false;
 
-setInterval(() => {
-  fetchData('https://www.cgv.vn/default/movies/coming-soon-1.html')
-    .then((res) => {
-      const dom = new JSDOM(res);
-      const document = dom.window.document;
-      return document;
-    })
-    .then((document) => {
-      const allNodes = Array.from(
-        document.querySelectorAll(
-          '.film-lists.item:has(h2.product-name a[href])',
+const now = () => new Date().toLocaleString('vi-VN', { hour12: false });
+
+// `extra`: tuỳ chọn thêm của Telegram (parse_mode, reply_markup…)
+async function sendTelegram(text, extra = {}) {
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: text.slice(0, 4000), ...extra }),
+    });
+    if (!res.ok) console.error('Telegram error:', await res.text());
+  } catch (err) {
+    console.error('Telegram error:', err.message);
+  }
+}
+
+/** Trả về danh sách phim của từng trang trong PAGES. */
+async function scrapeMovies() {
+  const browser = await chromium.launch({
+    args: ['--disable-blink-features=AutomationControlled'], // tắt navigator.webdriver
+  });
+  try {
+    const page = await browser.newPage({ locale: 'vi-VN' });
+    const result = [];
+    for (const url of PAGES) {
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await page.waitForSelector('.film-lists', { timeout: 30000 }); // không thấy = bị chặn / lỗi trang
+      result.push(
+        await page.$$eval('.film-lists.item', (nodes) =>
+          nodes.map((node) => ({
+            href: node.querySelector('h2.product-name a')?.href ?? '',
+            bookable: !!node.querySelector('button.btn-booking'),
+            text: [node.querySelector('.product-name'), ...node.querySelectorAll('.cgv-movie-info')]
+              .map((n) => n?.textContent.trim().replace(/\s+/g, ' '))
+              .join('\n'),
+          })),
         ),
       );
-      const availableNodes = allNodes.filter((node) =>
-        node.querySelector('ul.add-to-links:has(button.btn-booking)'),
-      );
+    }
+    return result;
+  } finally {
+    await browser.close();
+  }
+}
 
-      const targetNode = availableNodes.find((node) =>
-        node
-          .querySelector('.product-name')
-          ?.textContent.trim()
-          .toLocaleLowerCase()
-          .includes('người nhện'),
-      );
-      if (targetNode) {
-        const title = targetNode
-          .querySelector('.product-name')
-          ?.textContent.trim();
-        const movieInfo = Array.from(
-          targetNode
-            .querySelector('.product-info')
-            .querySelectorAll('.cgv-movie-info'),
-        ).map((node) => node.textContent.trim().replace(/\s+/g, ' '));
-        const warningMsg = 'WARNING!!!! ĐÃ BẮT ĐẦU MỞ BÁN VÉ SPIDER MAN';
-        const message = [title, movieInfo.join('\n')].join('\n');
-        sendMsgToTelegram(`${warningMsg}\n${getCurrentTime()}\n\n${message}`);
-      }
+const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const ICONS = { 'Thể loại': '🎭', 'Thời lượng': '⏱', 'Khởi chiếu': '📅' };
 
-      const message = availableNodes
-        .map((node) => {
-          const title = node.querySelector('.product-name')?.textContent.trim();
-          const movieInfo = Array.from(
-            node
-              .querySelector('.product-info')
-              .querySelectorAll('.cgv-movie-info'),
-          ).map((node) => node.textContent.trim().replace(/\s+/g, ' '));
-          return [title, movieInfo.join('\n')].join('\n');
-        })
-        .join('\n\n--------------------\n\n');
-      if (currentMessage !== message) {
-        currentMessage = message;
-        const title = '🎬 CGV - Phim sắp chiếu đã bắt đầu cho đặt vé';
-        sendMsgToTelegram(`${title}\n${getCurrentTime()}\n\n${message}`);
-      }
-    })
-    .catch((err) => {
-      sendMsgToTelegram(JSON.stringify(err));
+/** Tin báo mở bán: chữ in đậm + nút "Đặt vé ngay" bấm thẳng vào trang phim. */
+function sendTicketAlert(movie) {
+  const [title, ...info] = movie.text.split('\n');
+  const infoLines = info
+    .filter((line) => !line.endsWith(':')) // bỏ dòng trống kiểu "Thời lượng:"
+    .map((line) => {
+      const [label, ...rest] = line.split(':');
+      return `${ICONS[label] ?? '▫️'} <b>${escapeHtml(label)}:</b>${escapeHtml(rest.join(':'))}`;
     });
-}, DELAY_TIME);
+
+  const text = [
+    '🚨🚨🚨 <b>ĐÃ MỞ BÁN VÉ!</b> 🚨🚨🚨',
+    '',
+    `🎬 <b>${escapeHtml(title)}</b>`,
+    '',
+    ...infoLines,
+    '',
+    `🕒 <i>${now()}</i>`,
+  ].join('\n');
+
+  return sendTelegram(text, {
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: [[{ text: '🎟️ ĐẶT VÉ NGAY', url: movie.href }]] },
+  });
+}
+
+async function check() {
+  const [comingSoon, nowShowing] = await scrapeMovies();
+  if (hasError) await sendTelegram('✅ CGV đã truy cập lại được');
+  hasError = false;
+
+  const target = [...comingSoon, ...nowShowing].find((m) => m.href.includes(TARGET) && m.bookable);
+  if (target) await sendTicketAlert(target);
+
+  const listing = comingSoon
+    .filter((m) => m.bookable)
+    .map((m) => m.text)
+    .join('\n\n--------------------\n\n');
+  if (listing !== lastListing) {
+    lastListing = listing;
+    await sendTelegram(`🎬 CGV - Phim sắp chiếu đã bắt đầu cho đặt vé\n${now()}\n\n${listing}`);
+  }
+  // Tin trạng thái định kỳ: gửi im lặng (không rung/chuông) để khỏi phiền, nhưng vẫn xem được
+  if (!target) {
+    await sendTelegram(`⏳ ${TARGET_NAME}: chưa mở bán\n🕒 ${now()}`, { disable_notification: true });
+  }
+}
+
+async function loop() {
+  try {
+    await check();
+  } catch (err) {
+    console.error(err);
+    if (!hasError) await sendTelegram(`⚠️ Lỗi khi check CGV: ${err.message}`);
+    hasError = true;
+  }
+  setTimeout(loop, DELAY_MINUTES * 60000);
+}
+
+loop();

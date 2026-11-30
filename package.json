@@ -1,19 +1,18 @@
 {
   "name": "cgv-check-booking",
   "version": "1.0.0",
-  "description": "",
+  "description": "Theo dõi CGV mở bán vé Avengers: Doomsday, báo qua Telegram",
   "license": "ISC",
   "author": "tanokiddy",
   "type": "module",
-  "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node --env-file=.env index.js",
+    "postinstall": "playwright install chromium"
   },
   "engines": {
-    "node": "18.19.1"
+    "node": ">=20.6"
   },
   "dependencies": {
-    "jsdom": "26.1.0",
     "playwright": "1.61.1"
   }
 }

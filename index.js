@@ -167,7 +167,7 @@ async function loop() {
       await updateStatus(`❌ Vẫn lỗi (${errorCount} lần liên tiếp)\n🕒 Lỗi gần nhất: ${now()}\n${reason}`);
     }
   }
-  setTimeout(loop, DELAY_MINUTES * 60000);
+  setTimeout(loop, DELAY_MINUTES * 18000);
 }
 
 loop();
